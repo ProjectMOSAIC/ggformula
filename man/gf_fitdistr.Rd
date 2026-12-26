@@ -41,7 +41,17 @@ to be fit to a family of distributions.}
 
 \item{data}{A data frame containing the variable to be fitted.}
 
-\item{...}{Additional arguments}
+\item{...}{Additional arguments.  Typically these are
+(a) ggplot2 aesthetics to be set with \code{attribute = value},
+(b) ggplot2 aesthetics to be mapped with \code{attribute = ~ expression},
+(c) attributes of the layer as a whole, which are set with \code{attribute = value}, or
+(d) arguments for the geom, stat, or position function.
+For \code{gf_fitdistr()}, \code{...} also accepts \code{xlim} (a numeric vector of length 2
+giving the x-axis range over which the fitted density is evaluated, defaulting to
+the x-scale limits), \code{n} (the number of points at which to evaluate the density,
+default \code{101}), and \code{args} (a named list of additional arguments passed to
+\code{\link[mosaicCore:fit_distr_fun]{mosaicCore::fit_distr_fun()}}, which forwards them to \code{\link[MASS:fitdistr]{MASS::fitdistr()}}
+when fitting numerically).}
 
 \item{dist}{A quoted name of a distribution function.
 See \code{\link[mosaicCore:fit_distr_fun]{mosaicCore::fit_distr_fun()}} for more details about allowable distributions.}
@@ -83,7 +93,14 @@ of the attributes of the layer are mapped.}
 
 \item{show.help}{If \code{TRUE}, display some minimal help.}
 
-\item{inherit}{A logical indicating whether default attributes are inherited.}
+\item{inherit}{A logical indicating whether default attributes are inherited
+from a preceding layer. Defaults to \code{FALSE} for \code{gf_fitdistr()}, which
+still inherits \code{x} from a preceding plot when no formula is supplied while
+avoiding incompatible aesthetics such as \code{y = after_stat(density)} from
+\code{\link[=gf_dhistogram]{gf_dhistogram()}} or \code{\link[=gf_dens]{gf_dens()}}. Keep \code{inherit = FALSE} when chaining onto
+such plots and pass any grouping aesthetics (such as \code{color = ~ group})
+directly to \code{gf_fitdistr()} instead. Set \code{inherit = TRUE} only when the
+preceding layer supplies compatible aesthetics (for example, \code{\link[=gf_rug]{gf_rug()}}).}
 
 \item{environment}{An environment in which to look for variables not found in \code{data}.}
 }
@@ -127,10 +144,23 @@ gf_fitdistr(~length, data = mosaicData::KidsFeet, inherit = FALSE) |>
 gf_dhistogram(~length, data = mosaicData::KidsFeet, binwidth = 0.5, alpha = 0.25) |>
   gf_fitdistr()
 
+# inherit defaults to FALSE so y = after_stat(density) is not inherited;
+# specify grouping aesthetics directly on gf_fitdistr() when chaining
+gf_dhistogram(
+  ~length,
+  data = mosaicData::KidsFeet,
+  fill = ~sex,
+  binwidth = 0.5,
+  alpha = 0.25
+) |>
+  gf_fitdistr(color = ~sex)
+
 set.seed(12345)
 Dat <- data.frame(
   f = rf(500, df1 = 3, df2 = 47),
-  g = rgamma(500, 3, 10)
+  g = rgamma(500, 3, 10),
+  e = rexp(500, 2),
+  t = rt(500, df = 5)
 )
 gf_dhistogram(~g, data = Dat) |>
   gf_fitdistr(dist = "dgamma", linewidth = 1.4)
@@ -139,8 +169,23 @@ fitted_density <- mosaicCore::fit_distr_fun(~g, data = Dat, dist = "dgamma")
 gf_dhistogram(~g, data = Dat) |>
   gf_fun(fitted_density(x) ~ x, inherit = FALSE)
 
-gf_dhistogram(~f, data = Dat) |>
-  gf_fitdistr(dist = "df", start = list(df1 = 2, df2 = 50))
+# Use xlim and n to control where the fitted density is evaluated
+gf_dhistogram(~e, data = Dat, bins = 25) |>
+  gf_fitdistr(dist = "dexp", xlim = c(0.05, 3), n = 200, color = "navy")
+
+# df requires starting values; for F distributions with df1 < 2, xlim
+# avoids evaluating near the asymptote at 0
+gf_dhistogram(~f, data = Dat, bins = 25) |>
+  gf_fitdistr(dist = "df", start = list(df1 = 2, df2 = 50), xlim = c(0.1, 10))
+
+# For dt, args passes lower bounds to MASS::fitdistr() via optim()
+# to avoid NaN warnings when scale is evaluated at non-positive values
+gf_dhistogram(~t, data = Dat, bins = 25) |>
+  gf_fitdistr(
+    dist = "dt",
+    args = list(lower = c(-Inf, 0.01, 1)),
+    xlim = c(-5, 5)
+  )
 
 # fitted parameters are default argument values
 args(
